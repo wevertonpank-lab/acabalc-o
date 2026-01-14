@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ACA - Estoque e Garantia</title>
+    
+    <meta name="theme-color" content="#1e293b">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/2897/2897785.png">
+    
+    <link rel="manifest" href='data:application/json,{"name":"Estoque ACA","short_name":"ACA","start_url":".","display":"standalone","background_color":"#1e293b","theme_color":"#eab308","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/2897/2897785.png","sizes":"512x512","type":"image/png"}]}'>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        .pulse { animation: pulse 2s infinite; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen font-sans">
+
+    <div class="max-w-4xl mx-auto p-4">
+        <header class="bg-slate-800 text-white p-6 rounded-t-xl shadow-lg border-b-4 border-yellow-500">
+            <h1 class="text-2xl font-bold italic text-yellow-500 text-center md:text-left">ACA - Gestão de Estoque</h1>
+            <p class="text-[10px] opacity-70 uppercase tracking-widest text-center md:text-left mt-1">Saldo + Garantia Estendida</p>
+        </header>
+
+        <div class="bg-white p-6 rounded-b-xl shadow-md mb-6 space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="border-2 border-dashed border-slate-200 p-3 rounded-lg bg-gray-50">
+                    <label class="block text-[10px] font-black text-slate-500 mb-2 italic uppercase">1º Relatório (Estoque)</label>
+                    <input type="file" id="fileEstoque" accept=".txt" class="text-xs w-full">
+                </div>
+                <div class="border-2 border-dashed border-slate-200 p-3 rounded-lg bg-gray-50">
+                    <label class="block text-[10px] font-black text-slate-500 mb-2 italic uppercase">2º Relatório (Seguros)</label>
+                    <input type="file" id="fileSeguro" accept=".txt" class="text-xs w-full">
+                </div>
+            </div>
+            
+            <div class="relative">
+                <input type="text" id="searchInput" placeholder="Buscar produto, cor ou código..." class="w-full p-4 pl-12 border-2 border-gray-200 rounded-xl outline-none focus:border-yellow-500 transition-all text-lg font-medium" disabled>
+                <span class="absolute left-4 top-4 opacity-30">🔍</span>
+            </div>
+        </div>
+
+        <div id="results" class="space-y-4 pb-10">
+            <div class="text-center p-10 text-gray-400">
+                Aguardando importação dos arquivos TXT...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let dbEstoque = {};
+
+        // Regra de Móveis
+        const keywordsMoveis = [
+            'G-ROUPA', 'GUARDA-ROUPA', 'COMODA', 'PAINEL', 'RACK', 'ESTANTE', 
+            'SOFA', 'ESCRIVANIA', 'MESA', 'CADEIRA', 'COZINHA', 'ARMARIO', 
+            'CAMA', 'COLCHAO', 'CABECEIRA', 'CRIADO', 'ESTOFADO', 'SAPATEIRA'
+        ];
+
+        const eMovel = (d) => keywordsMoveis.some(k => d.toUpperCase().includes(k));
+        const formatBR = (v) => v ? v.replace('.', ',') : "0,00";
+
+        // Processar Estoque
+        document.getElementById('fileEstoque').addEventListener('change', function(e) {
+            const reader = new FileReader();
+            reader.onload = function() {
+                const linhas = reader.result.split('\n');
+                linhas.forEach(linha => {
+                    const regex = /(\d{6})\s+(.+?)\s+(\d+[\.,]\d{2})\s+\d+[\.,]\d+\s+(\d+[\.,]\d{2})/;
+                    const match = linha.match(regex);
+                    if (match) {
+                        const cod = match[1];
+                        const desc = match[2].trim();
+                        dbEstoque[cod] = {
+                            cod, desc, 
+                            saldo: formatBR(match[3]), 
+                            preco: formatBR(match[4]),
+                            s1: "---", s2: "---", isMovel: eMovel(desc)
+                        };
+                    }
+                });
+                document.getElementById('searchInput').disabled = false;
+                renderizar(Object.values(dbEstoque));
+                alert("Estoque carregado!");
+            };
+            reader.readAsText(e.target.files[0]);
+        });
+
+        // Processar Seguro
+        document.getElementById('fileSeguro').addEventListener('change', function(e) {
+            const reader = new FileReader();
+            reader.onload = function() {
+                const linhas = reader.result.split('\n');
+                linhas.forEach(linha => {
+                    const partes = linha.trim().split(/\s+/);
+                    if (partes.length >= 8) {
+                        const cod = partes[2]; 
+                        const val2 = partes[partes.length - 1];
+                        const val1 = partes[partes.length - 2];
+                        if (dbEstoque[cod]) {
+                            dbEstoque[cod].s1 = formatBR(val1);
+                            dbEstoque[cod].s2 = dbEstoque[cod].isMovel ? "N/A" : formatBR(val2);
+                        }
+                    }
+                });
+                renderizar(Object.values(dbEstoque));
+                alert("Seguros vinculados!");
+            };
+            reader.readAsText(e.target.files[0]);
+        });
+
+        // Pesquisa
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            const termo = e.target.value.toLowerCase();
+            const filtrados = Object.values(dbEstoque).filter(p => 
+                p.desc.toLowerCase().includes(termo) || p.cod.includes(termo)
+            );
+            renderizar(filtrados);
+        });
+
+        function renderizar(lista) {
+            const container = document.getElementById('results');
+            if (!lista.length) {
+                container.innerHTML = '<div class="text-center p-10 text-gray-400">Nenhum item encontrado.</div>';
+                return;
+            }
+            container.innerHTML = lista.map(p => `
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                    <div class="p-4 flex justify-between items-start bg-slate-50 border-b border-gray-100">
+                        <div class="flex-1">
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] font-black bg-slate-700 text-white px-2 py-0.5 rounded italic shadow-sm">COD ${p.cod}</span>
+                                ${p.isMovel ? '<span class="text-[10px] font-black bg-orange-500 text-white px-2 py-0.5 rounded shadow-sm pulse">MÓVEIS</span>' : ''}
+                            </div>
+                            <h2 class="text-[14px] font-bold text-slate-800 mt-2 uppercase leading-tight">${p.desc}</h2>
+                        </div>
+                        <div class="text-right ml-4">
+                            <p class="text-[10px] text-gray-400 font-black uppercase">Saldo</p>
+                            <p class="text-2xl font-black text-slate-800">${p.saldo}</p>
+                        </div>
+                    </div>
+                    <div class="p-3 grid grid-cols-3 gap-2">
+                        <div class="p-2 bg-gray-50 rounded text-center">
+                            <p class="text-[8px] text-gray-400 font-bold uppercase">Preço Un.</p>
+                            <p class="text-[12px] font-bold text-gray-700">R$ ${p.preco}</p>
+                        </div>
+                        <div class="p-2 bg-blue-50 rounded text-center border border-blue-100 shadow-sm">
+                            <p class="text-[8px] text-blue-600 font-black uppercase">Seguro 1A</p>
+                            <p class="text-[12px] font-black text-blue-800">R$ ${p.s1}</p>
+                        </div>
+                        <div class="p-2 ${p.isMovel ? 'bg-gray-100 opacity-60' : 'bg-green-50 border border-green-100 shadow-sm'} rounded text-center">
+                            <p class="text-[8px] ${p.isMovel ? 'text-gray-400' : 'text-green-600'} font-black uppercase">Seguro 2A</p>
+                            <p class="text-[12px] font-black ${p.isMovel ? 'text-gray-400' : 'text-green-800'}">
+                                ${p.isMovel ? 'INDISP.' : 'R$ ' + p.s2}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Service Worker Inline
+        if ('serviceWorker' in navigator) {
+            const swCode = `
+                self.addEventListener('install', e => e.waitUntil(caches.open('v1').then(c => c.add('./'))));
+                self.addEventListener('fetch', e => e.respondWith(caches.match(e.request).then(r => r || fetch(e.request))));
+            `;
+            const blob = new Blob([swCode], {type: 'application/javascript'});
+            navigator.serviceWorker.register(URL.createObjectURL(blob));
+        }
+    </script>
+</body>
+</html>
